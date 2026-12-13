@@ -2,7 +2,14 @@
 
     GET  /                       the "Chat with Faith" page and its files (faith/web/)
     POST /tools/fence_estimate   JSON job in, takeoff out (see docs/faith/setup.md)
+    GET  /api/guest?g=TOKEN      a personal link's guest profile and past conversations
+    POST /api/guest?g=TOKEN      save one conversation for that guest
     GET  /health
+
+Personal links: FAITH_GUEST_LINKS maps an unguessable token to a guest in
+faith/guests.json, e.g. {"k3x9...": "john"}. Conversations are kept under
+FAITH_DATA_DIR (a Railway volume at /data), so Faith remembers the guest on
+any device.
 
 Every call must send `x-faith-key` matching FAITH_ASSISTANT_KEY, the same way
 Claire's tools send `x-vantage-key`. Standard library only, so it deploys
@@ -14,13 +21,65 @@ from __future__ import annotations
 import hmac
 import json
 import os
+import re
+import threading
+import time
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlsplit
 
 from faith.estimator import EstimateError, estimate
 
 MAX_BODY = 64 * 1024
 WEB = Path(__file__).with_name("web")
+GUESTS_FILE = Path(__file__).with_name("guests.json")
+MAX_SESSIONS, MAX_LINES, MAX_TEXT = 30, 80, 800
+_lock = threading.Lock()
+
+
+def _data_dir() -> Path:
+    return Path(os.environ.get("FAITH_DATA_DIR") or ("/data" if Path("/data").is_dir() else "data"))
+
+
+def _guest(token: str) -> tuple[str, dict] | None:
+    """The guest a personal-link token belongs to, or None."""
+    try:
+        links = json.loads(os.environ.get("FAITH_GUEST_LINKS") or "{}")
+    except ValueError:
+        return None
+    for tok, gid in links.items():
+        if token and hmac.compare_digest(tok.encode(), token.encode()):
+            profiles = json.loads(GUESTS_FILE.read_text())
+            return (gid, profiles[gid]) if gid in profiles else None
+    return None
+
+
+def _history_file(gid: str) -> Path:
+    return _data_dir() / "guests" / f"{gid}.json"
+
+
+def _load_history(gid: str) -> list:
+    try:
+        return json.loads(_history_file(gid).read_text())
+    except (OSError, ValueError):
+        return []
+
+
+def _save_session(gid: str, session: str, lines: list) -> None:
+    clean = [{"who": "you" if l.get("who") == "you" else "her", "text": str(l.get("text", ""))[:MAX_TEXT]}
+             for l in lines if isinstance(l, dict) and str(l.get("text", "")).strip()][-MAX_LINES:]
+    with _lock:
+        hist = [h for h in _load_history(gid) if h.get("id") != session]
+        if clean:
+            hist.append({"id": session, "at": int(time.time() * 1000), "lines": clean})
+        hist = hist[-MAX_SESSIONS:]
+        f = _history_file(gid)
+        f.parent.mkdir(parents=True, exist_ok=True)
+        tmp = f.with_suffix(".tmp")
+        tmp.write_text(json.dumps(hist))
+        tmp.replace(f)
+
+
 TYPES = {".html": "text/html; charset=utf-8", ".jpg": "image/jpeg", ".png": "image/png", ".webp": "image/webp",
          ".mp4": "video/mp4", ".webm": "video/webm", ".js": "text/javascript; charset=utf-8", ".woff2": "font/woff2"}
 
@@ -45,6 +104,12 @@ class Handler(BaseHTTPRequestHandler):
         path = self.path.split("?")[0]
         if path == "/health":
             return self._send(200, {"ok": True})
+        if path == "/api/guest":
+            found = _guest(self._query("g"))
+            if not found:
+                return self._send(404, {"error": "not found"})
+            gid, profile = found
+            return self._send(200, {**profile, "sessions": _load_history(gid)})
         name = "index.html" if path == "/" else path.lstrip("/")
         file = (WEB / name).resolve()
         if file.is_relative_to(WEB.resolve()) and file.suffix in TYPES and file.is_file():
@@ -92,7 +157,29 @@ class Handler(BaseHTTPRequestHandler):
                 self.wfile.write(chunk)
                 left -= len(chunk)
 
+    def _query(self, key: str) -> str:
+        return (parse_qs(urlsplit(self.path).query).get(key) or [""])[0]
+
+    def _guest_post(self):
+        found = _guest(self._query("g"))
+        if not found:
+            return self._send(404, {"error": "not found"})
+        length = int(self.headers.get("content-length") or 0)
+        if length > MAX_BODY:
+            return self._send(413, {"error": "request too large"})
+        try:
+            body = json.loads(self.rfile.read(length) or b"{}")
+            session = str(body.get("session", ""))
+            if not re.fullmatch(r"[A-Za-z0-9-]{8,64}", session) or not isinstance(body.get("lines"), list):
+                raise ValueError
+        except (ValueError, AttributeError):
+            return self._send(400, {"error": "bad request"})
+        _save_session(found[0], session, body["lines"])
+        self._send(200, {"ok": True})
+
     def do_POST(self):
+        if self.path.split("?")[0] == "/api/guest":
+            return self._guest_post()
         if self.path.split("?")[0] != "/tools/fence_estimate":
             return self._send(404, {"error": "not found"})
         if not self._authorized():

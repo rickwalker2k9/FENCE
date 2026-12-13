@@ -259,13 +259,42 @@
     // Like Claire on the Vantage page: who Faith is talking with, and how the
     // last conversation ended, remembered in this browser only.
     let lang = "en";
-    const GUESTS = {
-      john: {
-        name: "John", company: "Master-Halco",
-        hello: "Hey John! Chad said you might stop by. I'm Faith, the AI assistant for your Morgan Rd branch. Want to hear what I'd do for you, or pretend you're a customer and put me to the test?",
-        context: "You're talking with John Flowers, Distribution Manager of Master-Halco Oklahoma City. His friend Chad sent him this link. Don't ask his name. Show him what you'd do for his branch, answer anything he asks about you, and suggest he role-play a customer (a contractor or a DIY homeowner) so he can see how you'd handle them.",
-      },
-    };
+    // Personal link (?g=TOKEN): the server knows who the guest is and keeps
+    // their past conversations, so Faith remembers them on any device.
+    const GUEST_TOKEN = new URLSearchParams(location.search).get("g") || "";
+    const SESSION = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(36).slice(2));
+    let guest = null, sessionLines = [], saveTimer = null;
+    async function loadGuest() {
+      if (!GUEST_TOKEN) return null;
+      try {
+        const r = await fetch("/api/guest?g=" + encodeURIComponent(GUEST_TOKEN), { signal: AbortSignal.timeout(4000) });
+        return r.ok ? await r.json() : null;
+      } catch { return null; }
+    }
+    function saveGuest(now) {
+      if (!guest) return;
+      clearTimeout(saveTimer);
+      const go = () => fetch("/api/guest?g=" + encodeURIComponent(GUEST_TOKEN), {
+        method: "POST", keepalive: true, headers: { "content-type": "application/json" },
+        body: JSON.stringify({ session: SESSION, lines: sessionLines.slice(-80) }),
+      }).catch(() => {});
+      if (now) go(); else saveTimer = setTimeout(go, 1500);
+    }
+    addEventListener("pagehide", () => { if (sessionLines.length) saveGuest(true); });
+    function guestMemory(sessions) {
+      if (!sessions.length) return "";
+      const when = ago;
+      const earlier = sessions.slice(0, -1).map((h) => {
+        const asked = h.lines.filter((l) => l.who === "you").slice(0, 3).map((l) => "\"" + l.text.slice(0, 160) + "\"").join("; ");
+        return "- " + when(h.at) + (asked ? ": he said " + asked : "");
+      });
+      const last = sessions[sessions.length - 1];
+      return " You've talked with him " + sessions.length + (sessions.length === 1 ? " time" : " times") + " before." +
+        (earlier.length ? " Earlier conversations:\n" + earlier.slice(-10).join("\n") : "") +
+        "\nThe last conversation (" + when(last.at) + ") ended like this:\n" +
+        last.lines.slice(-14).map((l) => (l.who === "you" ? "Him" : "You (Faith)") + ": " + l.text).join("\n") +
+        "\nGreet him back, recap in one sentence where you left off, and ask whether he wants to pick up there or start something new.";
+    }
     const MEM = "faith-visitor";
     function recall() { try { return JSON.parse(localStorage.getItem(MEM) || "null") || {}; } catch { return {}; } }
     function remember(patch) { try { localStorage.setItem(MEM, JSON.stringify({ ...recall(), ...patch, at: Date.now() })); } catch {} }
@@ -281,6 +310,7 @@
       d.className = "msg " + who; d.textContent = text;
       lines.appendChild(d); lines.scrollTop = lines.scrollHeight;
       remember({ lines: [...(recall().lines || []), { who, text }].slice(-12) });
+      if (guest) { sessionLines.push({ who, text }); saveGuest(false); }
     }
     function reset() {
       conv = null; talk.classList.remove("on"); orb.classList.remove("speaking");
@@ -301,7 +331,7 @@
             setStatus(textMode ? "Chatting with Faith" : "Listening…", textMode ? "Type below." : "Just talk. You can interrupt her anytime, or type below.");
             if (pending) { const t = pending; pending = null; setTimeout(() => send(t), 300); }
           },
-          onDisconnect: () => { setStatus("Chat ended", ""); reset(); },
+          onDisconnect: () => { saveGuest(true); setStatus("Chat ended", ""); reset(); },
           onError: (m) => showError(typeof m === "string" && m ? m : "Faith couldn't connect just now."),
           onModeChange: ({ mode }) => {
             orb.classList.toggle("speaking", mode === "speaking");
@@ -324,18 +354,17 @@
         };
         if (lang !== "en") opts.overrides.agent = { language: lang };
         if (me.name) opts.overrides.agent = { ...(opts.overrides.agent || {}), firstMessage: back[lang](me.name) };
-        // Personal link (?for=john): Faith opens by greeting the guest by name.
-        const guest = GUESTS[(new URLSearchParams(location.search).get("for") || "").toLowerCase()];
-        const firstVisit = guest && !me.guestSeen;
-        if (firstVisit) {
-          opts.overrides.agent = { ...(opts.overrides.agent || {}), firstMessage: guest.hello };
-          remember({ name: guest.name, company: guest.company, guestSeen: true });
+        guest = await loadGuest();
+        if (guest) {
+          const seen = (guest.sessions || []).length > 0;
+          opts.overrides.agent = { ...(opts.overrides.agent || {}), firstMessage: seen ? back[lang](guest.name) : guest.hello };
+          remember({ name: guest.name, company: guest.company });
         }
         if (textMode) { opts.textOnly = true; opts.overrides.conversation = { textOnly: true }; }
         else opts.connectionType = "webrtc";
         conv = await window.ElevenLabsClient.Conversation.startSession(opts);
-        if (guest) conv.sendContextualUpdate(guest.context + (firstVisit ? "" : " He has talked with you before."));
-        if (!firstVisit && (me.name || past.length)) {
+        if (guest) conv.sendContextualUpdate(guest.context + guestMemory(guest.sessions || []));
+        else if (me.name || past.length) {
           conv.sendContextualUpdate((me.name ? "You've talked with " + me.name + (me.company ? " from " + me.company : "") + " before" : "You've talked with this person before") + " (" + ago(me.at || Date.now()) + "). " +
             (past.length ? "The last conversation ended like this:\n" + past.map((l) => (l.who === "you" ? "Them" : "You (Faith)") + ": " + l.text).join("\n") + "\nIf they want to pick up there, carry on from it. " : "") +
             (me.name ? "Don't ask their name again." : "You don't know their name yet."));
