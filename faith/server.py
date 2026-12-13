@@ -16,6 +16,11 @@ faith/guests.json, e.g. {"k3x9...": "john"}. Conversations are kept under
 FAITH_DATA_DIR (a Railway volume at /data), so Faith remembers the guest on
 any device.
 
+Email alerts (optional): set RESEND_API_KEY and FAITH_ALERT_TO (comma-separated
+addresses) and the server emails a new call-back lead, and the first visit or
+chat of the day on a personal link. FAITH_ALERT_FROM sets the sender (default
+Resend's test sender, which can only mail the Resend account's own address).
+
 Every call must send `x-faith-key` matching FAITH_ASSISTANT_KEY, the same way
 Claire's tools send `x-vantage-key`. Standard library only, so it deploys
 anywhere (Railway: `python -m faith.server`, PORT is read from the env).
@@ -32,6 +37,7 @@ import time
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
+from urllib.request import Request, urlopen
 
 from faith.estimator import EstimateError, estimate
 
@@ -142,6 +148,69 @@ def _read_jsonl(name: str) -> list:
     except OSError:
         pass
     return rows
+
+
+_alerted: dict = {}
+
+
+def _send_alert(subject: str, text: str) -> None:
+    """Email an alert in the background; never slows down or breaks a request."""
+    key, to = os.environ.get("RESEND_API_KEY", ""), os.environ.get("FAITH_ALERT_TO", "")
+    rcpt = [a.strip() for a in to.split(",") if a.strip()]
+    if not key or not rcpt:
+        return
+    body = json.dumps({"from": os.environ.get("FAITH_ALERT_FROM") or "Faith <onboarding@resend.dev>",
+                       "to": rcpt, "subject": subject[:150], "text": text}).encode()
+    url = os.environ.get("FAITH_ALERT_URL") or "https://api.resend.com/emails"
+
+    def go():
+        try:
+            urlopen(Request(url, data=body, method="POST", headers={
+                "authorization": f"Bearer {key}", "content-type": "application/json",
+                "user-agent": "faith-alerts/1"}), timeout=10).read()
+        except Exception as e:  # noqa: BLE001 - an alert must never take the server down
+            print(f"alert not sent: {type(e).__name__}: {e}")
+    threading.Thread(target=go, daemon=True).start()
+
+
+def _report_link() -> str:
+    base = os.environ.get("FAITH_PUBLIC_URL", "https://faith-tools-production.up.railway.app")
+    return f"{base}/report"
+
+
+def _alert_lead(lead: dict) -> None:
+    who = lead["name"] + (f" ({lead['company']})" if lead["company"] else "")
+    lines = [f"{who} asked for a call-back.", "", f"Phone: {lead['phone']}"]
+    for label, k in (("Email", "email"), ("Type", "customer_type"), ("Best time", "best_time"), ("Job", "job")):
+        if lead[k]:
+            lines.append(f"{label}: {lead[k]}")
+    if lead["guest"] != "anonymous":
+        lines.append(f"Came in on: {_label(lead['guest'])}'s personal link")
+    if lead["list"]:
+        lines += ["", "Parts list:", lead["list"]]
+    lines += ["", f"All leads: {_report_link()}"]
+    _send_alert(f"New call-back: {who}, {lead['phone']}", "\n".join(lines))
+
+
+def _label(gid: str) -> str:
+    try:
+        return json.loads(GUESTS_FILE.read_text()).get(gid, {}).get("label", gid)
+    except (OSError, ValueError):
+        return gid
+
+
+def _alert_guest(gid: str, etype: str, data: dict, page: str = "") -> None:
+    """First visit and first chat of the day on a personal link."""
+    if gid == "anonymous" or etype not in ("visit", "chat_start"):
+        return
+    day = time.strftime("%Y-%m-%d")
+    with _lock:
+        if _alerted.get((gid, etype, page)) == day:
+            return
+        _alerted[(gid, etype, page)] = day
+    who = _label(gid)
+    what = ("opened the video page" if page == "watch" else "opened Faith's page") if etype == "visit" else f"started a {data.get('mode') or 'voice'} chat with Faith"
+    _send_alert(f"{who} {what}", f"{who} {what} just now.\n\nSee what they watched and said: {_report_link()}")
 
 
 def _report() -> dict:
@@ -273,6 +342,7 @@ class Handler(BaseHTTPRequestHandler):
         except ValueError:
             return self._send(400, {"error": "bad request"})
         _log_event(found[0] if found else "anonymous", body)
+        _alert_guest(found[0] if found else "anonymous", body["type"], body.get("data") if isinstance(body.get("data"), dict) else {}, str(body.get("page", "")))
         self._send(200, {"ok": True})
 
     def _lead_post(self):
@@ -287,7 +357,7 @@ class Handler(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(length) or b"{}")
             if not isinstance(body, dict):
                 raise ValueError("bad request")
-            _save_lead(found[0] if found else "anonymous", body)
+            _alert_lead(_save_lead(found[0] if found else "anonymous", body))
         except ValueError as e:
             return self._send(400, {"error": str(e) or "bad request"})
         self._send(200, {"ok": True})
