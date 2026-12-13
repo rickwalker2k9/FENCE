@@ -15,10 +15,9 @@ to call or text the branch.
   Master Sales, Inc. (chain link fabric). Expanded into Canada in 1995; in
   Quebec it operates as Clôtures Bel-Air.
 - Over 70 sales locations across the U.S. and Canada.
-- Wholesale only: Master-Halco does not sell directly to the public. It
-  serves professional fencing, decking and security contractors, and
-  building material retailers. Homeowners should be pointed to a local
-  fence contractor.
+- Master-Halco has traditionally served professional fencing, decking and
+  security contractors and building material retailers. The Oklahoma City
+  branch now welcomes DIY homeowners too (see the Oklahoma City section).
 - Recently grown its service network, including The Deck Superstore.
 
 ## How to become a customer
@@ -48,12 +47,21 @@ Online tools: a Customer Portal and QuoteMaster (quotemaster.masterhalco.com).
 - Branch phone (call or text): (405) 745-6969
 - Branch email: Sales-Oklahoma162@MasterHalco.com
 - Hours: 7:00 am to 4:00 pm, Monday to Friday
-- Branch manager: John Flowers
+- Distribution Manager: John Flowers. John has been with Master-Halco
+  since April 1994 (more than 30 years) and has lived in the Oklahoma City
+  area his whole life, so he knows the local market and local contractors.
 - Services: will call, delivery to customer, delivery to jobsite,
   truck-mounted forklifts, gate manufacturing, pipe cutting
-- This is Master-Halco's only Oklahoma City location. If someone mentions
-  an older address (such as SW 15th St), tell them the OKC branch is at
-  924 S Morgan Rd.
+- One big facility: Master-Halco combined its Oklahoma City locations into
+  this one large facility at 924 S Morgan Rd. It's Master-Halco's only
+  Oklahoma City location. If someone mentions an older address (such as
+  SW 15th St), tell them everything is now at 924 S Morgan Rd.
+- Easy to find: just south of I-40, with great visibility from the
+  highway.
+- Pros and DIY homeowners welcome: the OKC branch has primarily served
+  professional contractors, and it now also welcomes do-it-yourself
+  homeowners building their own fence. DIYers can come to the Morgan Rd
+  counter, and Faith can help them line out a complete parts list first.
 
 ### Stocked at Oklahoma City
 - Chain link fence systems
@@ -183,8 +191,8 @@ Online tools: a Customer Portal and QuoteMaster (quotemaster.masterhalco.com).
     PostMaster clip 633675; #10 x 1-1/4 in truss lath screw 633671
   - PostMaster+ welded gate frames, 5 ft high, black with clip:
     47 in N02267, 59 in N02268, 71 in N02269
-- DIY buyers can special-order PostMaster through the Pro Desk at Lowe's or
-  Home Depot; contractors buy through their Master-Halco branch.
+- In the Oklahoma City area, both contractors and DIY homeowners can buy
+  PostMaster at the OKC branch, 924 S Morgan Rd, (405) 745-6969.
 
 ## Chain link details
 - Coatings: galvanized before weaving (GBW) or after weaving (GAW),
@@ -283,7 +291,7 @@ Online tools: a Customer Portal and QuoteMaster (quotemaster.masterhalco.com).
 
 ## Branch network (from masterhalco.com/find-a-branch, October 2026)
 - Master-Halco says "over 70 locations across the U.S. and Canada". The branch finder lists 70: 65 in the U.S. (32 states) and 5 in Canada. It operates only in the U.S. and Canada, not elsewhere in the world.
-- Oklahoma has 2 branches: Oklahoma City (924 S Morgan Rd, the only OKC location) and Tulsa.
+- Oklahoma has 2 branches: Oklahoma City (924 S Morgan Rd, one consolidated facility, the only OKC location) and Tulsa.
 - Texas has the most, 16: Austin (Morris Rd), Burleson, Conroe (new), Dallas, El Paso, Fort Worth, North Fort Worth, Frisco, Garland, Houston (Aldine Westfield Rd), Hurst, Lubbock, McKinney, San Antonio, Stafford, Tyler.
 - Canada (5): Calgary, Halifax (new), Montreal and Quebec City (both as Clotures Bel-Air), Toronto.
 - Other U.S. branches: Mobile AL; Phoenix AZ; Fresno, Los Angeles, Sacramento, San Diego CA; Denver CO and The Deck Superstore (Commerce City, CO); Hartford CT; Tallahassee, Miami, Orlando, Tampa FL; Decatur (Atlanta) and Stockbridge GA; Des Moines IA; Boise ID (new); Chicago and Olney IL; Indianapolis IN; Kansas City and St. Louis MO; Shreveport LA; Boston MA; Detroit MI; Minneapolis MN; Pearl MS; Charlotte and Raleigh NC; Manchester NH; Albuquerque NM; Rochester and New York NY; Cincinnati OH; Portland OR; Philadelphia and Pittsburgh PA; Charleston SC; Knoxville, Bluff City, Nashville, Memphis TN; Salt Lake City UT; Richmond VA; Seattle and Spokane WA; Milwaukee WI.
