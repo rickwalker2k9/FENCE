@@ -25,6 +25,13 @@
   summary { cursor: pointer; color: var(--blue); font-size: 14px; }
   .msg { margin: 6px 0; font-size: 14px; }
   .msg b { color: var(--muted); font-weight: 600; }
+  .lead { border-top: 1px solid var(--line); padding: 10px 0; font-size: 14px; }
+  .lead:first-of-type { border-top: 0; }
+  .lead .who { font-size: 16px; font-weight: 700; }
+  .lead a { color: var(--blue); font-weight: 700; }
+  .lead .meta { color: var(--muted); }
+  .lead pre { white-space: pre-wrap; font: 13px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; background: color-mix(in srgb, var(--blue) 6%, transparent); padding: 8px 10px; border-radius: 8px; margin: 6px 0 0; }
+  .card.leads { border-color: var(--teal); }
   .empty { color: var(--muted); font-size: 14px; }
   form { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:16px; }
   [hidden] { display:none !important; }
@@ -57,6 +64,7 @@
       case "video_play": return ["Video", "Started " + esc(d.video || "the video") + on];
       case "video_watch": return ["Video", "Watched " + dur(d.watched || 0) + " of " + esc(d.video || "the video") + (d.length ? " (" + dur(d.length) + " long)" : "") + (d.finished ? ", watched to the end" : ", reached " + dur(d.furthest || 0))];
       case "chat_start": return ["Chat", "Started a " + (d.mode || "voice") + " chat with Faith" + on];
+      case "contact_card": return ["Contact", "Opened the OKC counter card (call, text, save contact)"];
       case "chat_end": return ["Chat", "Talked with Faith for " + dur(d.seconds || 0) + (d.messages ? " (" + d.messages + " messages)" : "")];
     }
     return [e.type, ""];
@@ -67,7 +75,16 @@
     for (const e of data.events) (byGuest[e.guest] = byGuest[e.guest] || []).push(e);
     const order = ["john", "chad-rehearsal", "john-rehearsal", "anonymous"];
     const ids = [...new Set([...order, ...Object.keys(data.guests)])].filter((g) => data.guests[g]);
-    document.getElementById("out").innerHTML = ids.map((gid) => {
+    const leads = (data.leads || []).slice().sort((a, b) => b.at - a.at);
+    const tel = (p) => "tel:" + String(p).replace(/[^\d+]/g, "");
+    const leadsHtml = '<section class="card leads"><h2>Call-back leads (' + leads.length + ')</h2>' + (leads.length ? leads.map((l) =>
+      '<div class="lead"><div class="who">' + esc(l.name) + (l.company ? ' · ' + esc(l.company) : '') + '</div>' +
+      '<div><a href="' + esc(tel(l.phone)) + '">' + esc(l.phone) + '</a>' + (l.email ? ' · ' + esc(l.email) : '') + '</div>' +
+      '<div class="meta">' + fmt(l.at) + (l.customer_type ? ' · ' + esc(l.customer_type) : '') + (l.best_time ? ' · best time: ' + esc(l.best_time) : '') +
+      ' · ' + esc(l.guest === "anonymous" ? "plain link" : (data.guests[l.guest] || {}).label || l.guest) + (l.language && l.language !== "en" ? ' · ' + esc(l.language) : '') + '</div>' +
+      (l.job ? '<div>' + esc(l.job) + '</div>' : '') + (l.list ? '<pre>' + esc(l.list) + '</pre>' : '') + '</div>').join("") :
+      '<p class="empty">No call-back requests yet. When Faith takes one, the name, number and job show up here.</p>') + '</section>';
+    document.getElementById("out").innerHTML = leadsHtml + ids.map((gid) => {
       const g = data.guests[gid], ev = (byGuest[gid] || []).sort((a, b) => b.at - a.at), sessions = g.sessions || [];
       const visits = ev.filter((e) => e.type === "visit");
       const watch = ev.filter((e) => e.type === "video_watch");
@@ -80,8 +97,8 @@
         Object.entries(watchedMax).map(([v, s]) => '<span>' + esc(v) + ' <b>' + dur(s) + '</b> max</span>').join("") +
         '<span>Chats <b>' + chats.length + '</b>' + (talk ? ' (' + dur(talk) + ')' : '') + '</span></div>';
       const rows = ev.slice(0, 200).map((e) => { const [tag, text] = describe(e); return '<div class="row"><time>' + fmt(e.at) + '</time><div><span class="tag' + (tag === "Chat" ? " chat" : "") + '">' + tag + '</span>' + text + '</div></div>'; }).join("");
-      const convs = sessions.slice().reverse().map((s) => '<details><summary>Conversation, ' + fmt(s.at) + ' (' + s.lines.length + ' messages)</summary>' +
-        s.lines.map((l) => '<div class="msg"><b>' + (l.who === "you" ? esc(g.label.split(" ")[0]) : "Faith") + ':</b> ' + esc(l.text) + '</div>').join("") + '</details>').join("");
+      const convs = sessions.slice().reverse().map((s) => '<details><summary>Conversation, ' + fmt(s.at) + (s.who ? ' with ' + esc(s.who) : '') + ' (' + s.lines.length + ' messages)</summary>' +
+        s.lines.map((l) => '<div class="msg"><b>' + (l.who === "you" ? esc(gid === "anonymous" ? (s.who || "Visitor").split(",")[0] : g.label.split(" ")[0]) : "Faith") + ':</b> ' + esc(l.text) + '</div>').join("") + '</details>').join("");
       return '<section class="card"><h2>' + esc(g.label) + '</h2>' + stats + convs + rows + '</section>';
     }).join("");
   }

@@ -4,7 +4,9 @@
     POST /tools/fence_estimate   JSON job in, takeoff out (see docs/faith/setup.md)
     GET  /api/guest?g=TOKEN      a personal link's guest profile and past conversations
     POST /api/guest?g=TOKEN      save one conversation for that guest
+    POST /api/guest              same, for a plain-link visitor (kept as "anonymous")
     POST /api/event[?g=TOKEN]    a visit, video or chat event (anonymous without g)
+    POST /api/lead[?g=TOKEN]     a call-back request Faith took (name, phone, job)
     GET  /api/report             everything above, for the private report page
                                  (send x-report-key matching FAITH_REPORT_KEY)
     GET  /health
@@ -68,14 +70,14 @@ def _load_history(gid: str) -> list:
         return []
 
 
-def _save_session(gid: str, session: str, lines: list) -> None:
+def _save_session(gid: str, session: str, lines: list, who: str = "") -> None:
     clean = [{"who": "you" if l.get("who") == "you" else "her", "text": str(l.get("text", ""))[:MAX_TEXT]}
              for l in lines if isinstance(l, dict) and str(l.get("text", "")).strip()][-MAX_LINES:]
     with _lock:
         hist = [h for h in _load_history(gid) if h.get("id") != session]
         if clean:
-            hist.append({"id": session, "at": int(time.time() * 1000), "lines": clean})
-        hist = hist[-MAX_SESSIONS:]
+            hist.append({"id": session, "at": int(time.time() * 1000), "lines": clean, **({"who": who[:80]} if who else {})})
+        hist = hist[-(100 if gid == "anonymous" else MAX_SESSIONS):]
         f = _history_file(gid)
         f.parent.mkdir(parents=True, exist_ok=True)
         tmp = f.with_suffix(".tmp")
@@ -83,7 +85,7 @@ def _save_session(gid: str, session: str, lines: list) -> None:
         tmp.replace(f)
 
 
-EVENT_TYPES = {"visit", "video_play", "video_watch", "chat_start", "chat_end"}
+EVENT_TYPES = {"visit", "video_play", "video_watch", "chat_start", "chat_end", "contact_card"}
 MAX_EVENTS_BYTES = 20 * 1024 * 1024
 
 
@@ -109,23 +111,48 @@ def _log_event(gid: str, body: dict) -> None:
             out.write(json.dumps(row) + "\n")
 
 
-def _report() -> dict:
-    events = []
+LEAD_FIELDS = {"name": 60, "phone": 30, "company": 80, "email": 100, "customer_type": 30,
+               "job": 600, "best_time": 80, "list": 2000, "language": 10, "visitor": 64}
+MAX_LEADS_BYTES = 5 * 1024 * 1024
+
+
+def _save_lead(gid: str, body: dict) -> dict:
+    lead = {k: str(body.get(k) or "").strip()[:n] for k, n in LEAD_FIELDS.items()}
+    if not lead["name"] or len(re.sub(r"\D", "", lead["phone"])) < 7:
+        raise ValueError("a name and a phone number are needed")
+    lead.update(at=int(time.time() * 1000), guest=gid)
+    f = _data_dir() / "leads.jsonl"
+    with _lock:
+        f.parent.mkdir(parents=True, exist_ok=True)
+        if f.exists() and f.stat().st_size > MAX_LEADS_BYTES:
+            raise ValueError("lead list is full")
+        with f.open("a") as out:
+            out.write(json.dumps(lead) + "\n")
+    return lead
+
+
+def _read_jsonl(name: str) -> list:
+    rows = []
     try:
-        for line in (_data_dir() / "events.jsonl").read_text().splitlines():
+        for line in (_data_dir() / name).read_text().splitlines():
             try:
-                events.append(json.loads(line))
+                rows.append(json.loads(line))
             except ValueError:
                 pass
     except OSError:
         pass
+    return rows
+
+
+def _report() -> dict:
+    events = _read_jsonl("events.jsonl")
     profiles = json.loads(GUESTS_FILE.read_text())
     guests = {gid: {"label": p.get("label", gid), "sessions": _load_history(gid)} for gid, p in profiles.items()}
-    guests["anonymous"] = {"label": "Plain link (anonymous)", "sessions": []}
-    return {"events": events, "guests": guests}
+    guests["anonymous"] = {"label": "Plain link (everyone else)", "sessions": _load_history("anonymous")}
+    return {"events": events, "guests": guests, "leads": _read_jsonl("leads.jsonl")}
 
 
-TYPES = {".html": "text/html; charset=utf-8", ".jpg": "image/jpeg", ".png": "image/png", ".webp": "image/webp",
+TYPES = {".vcf": "text/vcard; charset=utf-8", ".html": "text/html; charset=utf-8", ".jpg": "image/jpeg", ".png": "image/png", ".webp": "image/webp",
          ".mp4": "video/mp4", ".webm": "video/webm", ".js": "text/javascript; charset=utf-8", ".woff2": "font/woff2"}
 
 
@@ -214,7 +241,8 @@ class Handler(BaseHTTPRequestHandler):
         return (parse_qs(urlsplit(self.path).query).get(key) or [""])[0]
 
     def _guest_post(self):
-        found = _guest(self._query("g"))
+        token = self._query("g")
+        found = _guest(token) if token else ("anonymous", {})
         if not found:
             return self._send(404, {"error": "not found"})
         length = int(self.headers.get("content-length") or 0)
@@ -227,7 +255,7 @@ class Handler(BaseHTTPRequestHandler):
                 raise ValueError
         except (ValueError, AttributeError):
             return self._send(400, {"error": "bad request"})
-        _save_session(found[0], session, body["lines"])
+        _save_session(found[0], session, body["lines"], str(body.get("who") or "") if found[0] == "anonymous" else "")
         self._send(200, {"ok": True})
 
     def _event_post(self):
@@ -247,7 +275,26 @@ class Handler(BaseHTTPRequestHandler):
         _log_event(found[0] if found else "anonymous", body)
         self._send(200, {"ok": True})
 
+    def _lead_post(self):
+        token = self._query("g")
+        found = _guest(token) if token else None
+        if token and not found:
+            return self._send(404, {"error": "not found"})
+        length = int(self.headers.get("content-length") or 0)
+        if length > 16 * 1024:
+            return self._send(413, {"error": "request too large"})
+        try:
+            body = json.loads(self.rfile.read(length) or b"{}")
+            if not isinstance(body, dict):
+                raise ValueError("bad request")
+            _save_lead(found[0] if found else "anonymous", body)
+        except ValueError as e:
+            return self._send(400, {"error": str(e) or "bad request"})
+        self._send(200, {"ok": True})
+
     def do_POST(self):
+        if self.path.split("?")[0] == "/api/lead":
+            return self._lead_post()
         if self.path.split("?")[0] == "/api/event":
             return self._event_post()
         if self.path.split("?")[0] == "/api/guest":

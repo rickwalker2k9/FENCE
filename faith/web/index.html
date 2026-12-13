@@ -100,6 +100,14 @@
   .ctl { display: flex; gap: 8px; justify-content: center; margin-top: 12px; }
   .ctl .mute { background: #eef3f8; color: var(--navy); }
   .ctl .end { background: #e9765f; color: #fff; }
+  .contact { margin-top: 14px; text-align: left; border: 1.5px solid rgba(3,170,157,.55); background: #f3fbfa; border-radius: 18px; padding: 14px 16px; }
+  .contact b { display: block; font: 800 15px/1.3 "Inter"; color: var(--navy); }
+  .contact p { font-size: 13.5px; color: var(--muted); margin-top: 2px; }
+  .contact .btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .contact a, .contact button { font: 800 13px/1 "Inter"; text-decoration: none; border: 0; border-radius: 999px; padding: 11px 15px; cursor: pointer; background: var(--blue); color: #fff; }
+  .contact .ghost { background: #fff; color: var(--blue); border: 1.5px solid rgba(0,79,168,.35); }
+  .contact .done { margin-top: 10px; font: 700 13.5px "Inter"; color: var(--teal); }
+  .contact[hidden], .contact [hidden] { display: none; }
   .err { color: #b4402c; font-size: 14px; margin-top: 10px; }
   .err a { color: var(--blue); }
 
@@ -217,6 +225,18 @@
           <button class="end" id="end" type="button">End chat</button>
         </div>
       </div>
+      <div class="contact" id="contact" hidden>
+        <b>Master-Halco Oklahoma City</b>
+        <p>924 S Morgan Rd, Oklahoma City, OK 73128 · <a class="tel" href="tel:+14057456969" style="all:unset;cursor:pointer;color:var(--blue);font-weight:700">(405) 745-6969</a> · Open 7 to 4, Mon to Fri</p>
+        <div class="btns">
+          <a href="tel:+14057456969">Call the counter</a>
+          <a id="textCounter" href="sms:+14057456969">Text the counter</a>
+          <a class="ghost" href="/okc-counter.vcf" download="Master-Halco OKC.vcf">Save to my contacts</a>
+          <button class="ghost" id="sendList" type="button" hidden>Send my list to my phone</button>
+          <a class="ghost" href="https://maps.google.com/?q=Master-Halco+924+S+Morgan+Rd+Oklahoma+City+OK+73128" target="_blank" rel="noopener">Directions</a>
+        </div>
+        <div class="done" id="leadDone" hidden></div>
+      </div>
       <div class="err" id="err" role="alert" hidden></div>
     </div>
   </section>
@@ -270,7 +290,8 @@
     // Personal link (?g=TOKEN): the server knows who the guest is and keeps
     // their past conversations, so Faith remembers them on any device.
     const GUEST_TOKEN = new URLSearchParams(location.search).get("g") || "";
-    const SESSION = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(36).slice(2));
+    const newId = () => (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(36).slice(2));
+    let SESSION = newId();
     let guest = null, sessionLines = [], saveTimer = null;
     async function loadGuest() {
       if (!GUEST_TOKEN) return null;
@@ -279,12 +300,14 @@
         return r.ok ? await r.json() : null;
       } catch { return null; }
     }
+    const Q = GUEST_TOKEN ? "?g=" + encodeURIComponent(GUEST_TOKEN) : "";
     function saveGuest(now) {
-      if (!guest) return;
+      if (!sessionLines.length) return;
       clearTimeout(saveTimer);
-      const go = () => fetch("/api/guest?g=" + encodeURIComponent(GUEST_TOKEN), {
+      const me = recall();
+      const go = () => fetch("/api/guest" + Q, {
         method: "POST", keepalive: true, headers: { "content-type": "application/json" },
-        body: JSON.stringify({ session: SESSION, lines: sessionLines.slice(-80) }),
+        body: JSON.stringify({ session: SESSION, lines: sessionLines.slice(-80), who: [me.name, me.company].filter(Boolean).join(", ") }),
       }).catch(() => {});
       if (now) go(); else saveTimer = setTimeout(go, 1500);
     }
@@ -318,8 +341,38 @@
       d.className = "msg " + who; d.textContent = text;
       lines.appendChild(d); lines.scrollTop = lines.scrollHeight;
       remember({ lines: [...(recall().lines || []), { who, text }].slice(-12) });
-      if (guest) { sessionLines.push({ who, text }); saveGuest(false); }
+      sessionLines.push({ who, text }); saveGuest(false);
     }
+    // The OKC counter's card: call, text, save the contact, send their list
+    // to their own phone. All built into the phone, so nothing costs a cent.
+    let listText = "";
+    function showContact(list) {
+      if (list) listText = String(list).slice(0, 1500);
+      const body = listText ? "Hi, I'd like to order this fence job:\n" + listText : "Hi, I have a question about a fence job.";
+      $("textCounter").href = "sms:+14057456969?&body=" + encodeURIComponent(body);
+      $("sendList").hidden = !listText;
+      $("contact").hidden = false;
+      window.FaithTrack && FaithTrack.event("contact_card", {});
+    }
+    $("sendList").onclick = async () => {
+      const text = "My fence list from Faith (Master-Halco OKC, (405) 745-6969):\n" + listText;
+      try { if (navigator.share) { await navigator.share({ title: "My fence list", text }); return; } } catch (e) { if (e && e.name === "AbortError") return; }
+      location.href = "mailto:?subject=" + encodeURIComponent("My fence list") + "&body=" + encodeURIComponent(text);
+    };
+    async function saveLead(p) {
+      const me = recall();
+      const lead = { ...p, name: p.name || me.name || (guest && guest.name) || "", company: p.company || me.company || "", language: lang, visitor: (() => { try { return localStorage.getItem("faith-vid") || ""; } catch { return ""; } })() };
+      try {
+        const r = await fetch("/api/lead" + Q, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(lead) });
+        if (!r.ok) return "not saved: " + ((await r.json().catch(() => ({}))).error || "try again");
+      } catch { return "not saved: the connection dropped, try once more"; }
+      if (lead.name) remember(lead.company ? { name: lead.name, company: lead.company } : { name: lead.name });
+      showContact(p.list);
+      $("leadDone").hidden = false;
+      $("leadDone").textContent = "✓ Call-back request saved for " + lead.name + " at " + lead.phone + ".";
+      return "saved";
+    }
+
     function reset() {
       conv = null; talk.classList.remove("on"); orb.classList.remove("speaking");
     }
@@ -327,6 +380,7 @@
     async function start(typeOnly, firstText) {
       if (conv) { if (firstText) send(firstText); return; }
       err.hidden = true; textMode = !!typeOnly; pending = firstText || null;
+      if (sessionLines.length) { saveGuest(true); SESSION = newId(); sessionLines = []; }
       talk.classList.add("on"); lines.innerHTML = "";
       $("mute").style.display = textMode ? "none" : "";
       setStatus("Connecting…", textMode ? "Faith will answer here in text." : "Allow the microphone if your browser asks.");
@@ -354,6 +408,8 @@
         const me = recall(), past = (me.lines || []).slice(-8);
         opts.clientTools = {
           remember_visitor: ({ name, company }) => { if (name) remember({ name: String(name).slice(0, 40), company: company ? String(company).slice(0, 60) : me.company }); return "saved"; },
+          show_contact_card: ({ list } = {}) => { showContact(list); return "shown"; },
+          request_callback: (p = {}) => saveLead(p),
         };
         opts.overrides = {};
         const back = {
