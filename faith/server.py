@@ -4,6 +4,9 @@
     POST /tools/fence_estimate   JSON job in, takeoff out (see docs/faith/setup.md)
     GET  /api/guest?g=TOKEN      a personal link's guest profile and past conversations
     POST /api/guest?g=TOKEN      save one conversation for that guest
+    POST /api/event[?g=TOKEN]    a visit, video or chat event (anonymous without g)
+    GET  /api/report             everything above, for the private report page
+                                 (send x-report-key matching FAITH_REPORT_KEY)
     GET  /health
 
 Personal links: FAITH_GUEST_LINKS maps an unguessable token to a guest in
@@ -80,6 +83,48 @@ def _save_session(gid: str, session: str, lines: list) -> None:
         tmp.replace(f)
 
 
+EVENT_TYPES = {"visit", "video_play", "video_watch", "chat_start", "chat_end"}
+MAX_EVENTS_BYTES = 20 * 1024 * 1024
+
+
+def _clip(v, n=200):
+    """Keep event data small and flat: short strings, numbers, booleans."""
+    if isinstance(v, bool) or isinstance(v, (int, float)):
+        return v
+    return str(v)[:n]
+
+
+def _log_event(gid: str, body: dict) -> None:
+    data = body.get("data") if isinstance(body.get("data"), dict) else {}
+    row = {"at": int(time.time() * 1000), "guest": gid, "type": body["type"],
+           "visitor": _clip(body.get("visitor", ""), 64), "page": _clip(body.get("page", ""), 40),
+           "device": _clip(body.get("device", ""), 20),
+           "data": {_clip(k, 40): _clip(v) for k, v in list(data.items())[:12]}}
+    f = _data_dir() / "events.jsonl"
+    with _lock:
+        f.parent.mkdir(parents=True, exist_ok=True)
+        if f.exists() and f.stat().st_size > MAX_EVENTS_BYTES:
+            return
+        with f.open("a") as out:
+            out.write(json.dumps(row) + "\n")
+
+
+def _report() -> dict:
+    events = []
+    try:
+        for line in (_data_dir() / "events.jsonl").read_text().splitlines():
+            try:
+                events.append(json.loads(line))
+            except ValueError:
+                pass
+    except OSError:
+        pass
+    profiles = json.loads(GUESTS_FILE.read_text())
+    guests = {gid: {"label": p.get("label", gid), "sessions": _load_history(gid)} for gid, p in profiles.items()}
+    guests["anonymous"] = {"label": "Plain link (anonymous)", "sessions": []}
+    return {"events": events, "guests": guests}
+
+
 TYPES = {".html": "text/html; charset=utf-8", ".jpg": "image/jpeg", ".png": "image/png", ".webp": "image/webp",
          ".mp4": "video/mp4", ".webm": "video/webm", ".js": "text/javascript; charset=utf-8", ".woff2": "font/woff2"}
 
@@ -104,6 +149,12 @@ class Handler(BaseHTTPRequestHandler):
         path = self.path.split("?")[0]
         if path == "/health":
             return self._send(200, {"ok": True})
+        if path == "/api/report":
+            key = os.environ.get("FAITH_REPORT_KEY", "")
+            sent = self.headers.get("x-report-key", "")
+            if not key or not hmac.compare_digest(key.encode(), sent.encode()):
+                return self._send(401, {"error": "unauthorized"})
+            return self._send(200, _report())
         if path == "/api/guest":
             found = _guest(self._query("g"))
             if not found:
@@ -111,6 +162,8 @@ class Handler(BaseHTTPRequestHandler):
             gid, profile = found
             return self._send(200, {**profile, "sessions": _load_history(gid)})
         name = "index.html" if path == "/" else path.lstrip("/")
+        if "." not in name.rsplit("/", 1)[-1]:
+            name += ".html"  # /watch, /report
         file = (WEB / name).resolve()
         if file.is_relative_to(WEB.resolve()) and file.suffix in TYPES and file.is_file():
             return self._file(file, head_only)
@@ -177,7 +230,26 @@ class Handler(BaseHTTPRequestHandler):
         _save_session(found[0], session, body["lines"])
         self._send(200, {"ok": True})
 
+    def _event_post(self):
+        token = self._query("g")
+        found = _guest(token) if token else None
+        if token and not found:
+            return self._send(404, {"error": "not found"})
+        length = int(self.headers.get("content-length") or 0)
+        if length > 8 * 1024:
+            return self._send(413, {"error": "request too large"})
+        try:
+            body = json.loads(self.rfile.read(length) or b"{}")
+            if not isinstance(body, dict) or body.get("type") not in EVENT_TYPES:
+                raise ValueError
+        except ValueError:
+            return self._send(400, {"error": "bad request"})
+        _log_event(found[0] if found else "anonymous", body)
+        self._send(200, {"ok": True})
+
     def do_POST(self):
+        if self.path.split("?")[0] == "/api/event":
+            return self._event_post()
         if self.path.split("?")[0] == "/api/guest":
             return self._guest_post()
         if self.path.split("?")[0] != "/tools/fence_estimate":

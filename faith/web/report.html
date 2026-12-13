@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>Faith activity report</title>
+<style>
+  :root { --bg:#f6f8fb; --card:#fff; --ink:#0b1a38; --muted:#5b6b85; --line:#e3e8f0; --blue:#004fa8; --teal:#03aa9d; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#0b1220; --card:#131c2e; --ink:#e8eefa; --muted:#93a3bf; --line:#22304a; --blue:#6aa8ff; --teal:#3fd3c4; } }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.5 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+  main { max-width: 860px; margin: 0 auto; padding: 24px 16px 60px; }
+  h1 { font-size: 24px; margin: 0 0 4px; }
+  .sub { color: var(--muted); margin: 0 0 20px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 14px; padding: 16px; margin-bottom: 16px; }
+  .card h2 { font-size: 18px; margin: 0 0 8px; }
+  .stats { display: flex; flex-wrap: wrap; gap: 8px 18px; color: var(--muted); font-size: 14px; margin-bottom: 10px; }
+  .stats b { color: var(--ink); }
+  .row { display: flex; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); font-size: 14px; }
+  .row time { flex: 0 0 150px; color: var(--muted); }
+  .tag { display:inline-block; font-size:12px; font-weight:600; padding:1px 8px; border-radius:99px; background: color-mix(in srgb, var(--blue) 14%, transparent); color: var(--blue); margin-right:6px; }
+  .tag.chat { background: color-mix(in srgb, var(--teal) 16%, transparent); color: var(--teal); }
+  details { margin-top: 6px; }
+  summary { cursor: pointer; color: var(--blue); font-size: 14px; }
+  .msg { margin: 6px 0; font-size: 14px; }
+  .msg b { color: var(--muted); font-weight: 600; }
+  .empty { color: var(--muted); font-size: 14px; }
+  form { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:16px; }
+  [hidden] { display:none !important; }
+  input { flex:1; min-width:200px; padding:10px 12px; border-radius:10px; border:1px solid var(--line); background:var(--card); color:var(--ink); font:inherit; }
+  button { padding:10px 16px; border-radius:10px; border:0; background:var(--blue); color:#fff; font:inherit; font-weight:600; cursor:pointer; }
+  @media (max-width: 560px) { .row { flex-direction: column; gap: 2px; } .row time { flex: none; } }
+</style>
+</head>
+<body>
+<main>
+  <h1>Faith activity</h1>
+  <p class="sub" id="sub">Who opened their link, watched the videos and talked with Faith. Times are Oklahoma City time.</p>
+  <form id="login" hidden><input id="key" type="password" placeholder="Report key" autocomplete="off"><button>Open report</button></form>
+  <div id="out"></div>
+</main>
+<script>
+  const TZ = "America/Chicago";
+  const fmt = (t) => new Date(t).toLocaleString("en-US", { timeZone: TZ, month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+  const dur = (s) => s < 60 ? s + " sec" : Math.floor(s / 60) + " min " + (s % 60 ? (s % 60) + " sec" : "");
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  let key = "";
+  try { key = new URLSearchParams(location.hash.slice(1)).get("key") || localStorage.getItem("faith-report-key") || ""; } catch {}
+  if (location.hash) history.replaceState(null, "", location.pathname);
+
+  function describe(e) {
+    const d = e.data || {}, on = " on " + (e.device || "a device");
+    const where = e.page === "faith" ? "Faith's page" : e.page === "watch" ? "the video page" : e.page;
+    switch (e.type) {
+      case "visit": return ["Visit", "Opened " + where + on];
+      case "video_play": return ["Video", "Started " + esc(d.video || "the video") + on];
+      case "video_watch": return ["Video", "Watched " + dur(d.watched || 0) + " of " + esc(d.video || "the video") + (d.length ? " (" + dur(d.length) + " long)" : "") + (d.finished ? ", watched to the end" : ", reached " + dur(d.furthest || 0))];
+      case "chat_start": return ["Chat", "Started a " + (d.mode || "voice") + " chat with Faith" + on];
+      case "chat_end": return ["Chat", "Talked with Faith for " + dur(d.seconds || 0) + (d.messages ? " (" + d.messages + " messages)" : "")];
+    }
+    return [e.type, ""];
+  }
+
+  function render(data) {
+    const byGuest = {};
+    for (const e of data.events) (byGuest[e.guest] = byGuest[e.guest] || []).push(e);
+    const order = ["john", "chad-rehearsal", "john-rehearsal", "anonymous"];
+    const ids = [...new Set([...order, ...Object.keys(data.guests)])].filter((g) => data.guests[g]);
+    document.getElementById("out").innerHTML = ids.map((gid) => {
+      const g = data.guests[gid], ev = (byGuest[gid] || []).sort((a, b) => b.at - a.at), sessions = g.sessions || [];
+      const visits = ev.filter((e) => e.type === "visit");
+      const watch = ev.filter((e) => e.type === "video_watch");
+      const watchedMax = {};
+      for (const w of watch) { const v = (w.data || {}).video || "video"; watchedMax[v] = Math.max(watchedMax[v] || 0, (w.data || {}).watched || 0); }
+      const chats = ev.filter((e) => e.type === "chat_end");
+      const talk = chats.reduce((s, e) => s + ((e.data || {}).seconds || 0), 0);
+      const stats = !ev.length && !sessions.length ? '<p class="empty">No activity yet.</p>' :
+        '<div class="stats"><span>Last seen <b>' + (ev[0] ? fmt(ev[0].at) : "—") + '</b></span><span>Visits <b>' + visits.length + '</b></span>' +
+        Object.entries(watchedMax).map(([v, s]) => '<span>' + esc(v) + ' <b>' + dur(s) + '</b> max</span>').join("") +
+        '<span>Chats <b>' + chats.length + '</b>' + (talk ? ' (' + dur(talk) + ')' : '') + '</span></div>';
+      const rows = ev.slice(0, 200).map((e) => { const [tag, text] = describe(e); return '<div class="row"><time>' + fmt(e.at) + '</time><div><span class="tag' + (tag === "Chat" ? " chat" : "") + '">' + tag + '</span>' + text + '</div></div>'; }).join("");
+      const convs = sessions.slice().reverse().map((s) => '<details><summary>Conversation, ' + fmt(s.at) + ' (' + s.lines.length + ' messages)</summary>' +
+        s.lines.map((l) => '<div class="msg"><b>' + (l.who === "you" ? esc(g.label.split(" ")[0]) : "Faith") + ':</b> ' + esc(l.text) + '</div>').join("") + '</details>').join("");
+      return '<section class="card"><h2>' + esc(g.label) + '</h2>' + stats + convs + rows + '</section>';
+    }).join("");
+  }
+
+  async function load() {
+    const r = await fetch("/api/report", { headers: { "x-report-key": key } }).catch(() => null);
+    if (!r || r.status === 401) { document.getElementById("login").hidden = false; document.getElementById("out").innerHTML = r ? '<p class="empty">That key didn\'t work.</p>' : '<p class="empty">Couldn\'t reach the server.</p>'; return; }
+    try { localStorage.setItem("faith-report-key", key); } catch {}
+    document.getElementById("login").hidden = true;
+    render(await r.json());
+  }
+  document.getElementById("login").onsubmit = (e) => { e.preventDefault(); key = document.getElementById("key").value.trim(); load(); };
+  key ? load() : (document.getElementById("login").hidden = false);
+</script>
+</body>
+</html>

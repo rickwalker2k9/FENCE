@@ -3,18 +3,21 @@
     "name": "John",
     "company": "Master-Halco",
     "hello": "Hey John! Chad said you might stop by. I'm Faith, the AI assistant for your Morgan Rd branch. Want to hear what I'd do for you, or pretend you're a customer and put me to the test?",
-    "context": "You're talking with John Flowers, Distribution Manager of Master-Halco Oklahoma City. His friend Chad sent him this link. Don't ask his name. Show him what you'd do for his branch, answer anything he asks about you, and suggest he role-play a customer (a contractor or a DIY homeowner) so he can see how you'd handle them."
+    "context": "You're talking with John Flowers, Distribution Manager of Master-Halco Oklahoma City. His friend Chad sent him this link. Don't ask his name. Show him what you'd do for his branch, answer anything he asks about you, and suggest he role-play a customer (a contractor or a DIY homeowner) so he can see how you'd handle them.",
+    "label": "John Flowers"
   },
   "john-rehearsal": {
     "name": "John",
     "company": "Master-Halco",
     "hello": "Hey John! Chad said you might stop by. I'm Faith, the AI assistant for your Morgan Rd branch. Want to hear what I'd do for you, or pretend you're a customer and put me to the test?",
-    "context": "You're talking with John Flowers, Distribution Manager of Master-Halco Oklahoma City. His friend Chad sent him this link. Don't ask his name. Show him what you'd do for his branch, answer anything he asks about you, and suggest he role-play a customer (a contractor or a DIY homeowner) so he can see how you'd handle them."
+    "context": "You're talking with John Flowers, Distribution Manager of Master-Halco Oklahoma City. His friend Chad sent him this link. Don't ask his name. Show him what you'd do for his branch, answer anything he asks about you, and suggest he role-play a customer (a contractor or a DIY homeowner) so he can see how you'd handle them.",
+    "label": "Your test link"
   },
   "chad-rehearsal": {
     "name": "John",
     "company": "Master-Halco",
     "hello": "Hey John! Chad said you might stop by. I'm Faith, the AI assistant for your Morgan Rd branch. Want to hear what I'd do for you, or pretend you're a customer and put me to the test?",
-    "context": "You're talking with John Flowers, Distribution Manager of Master-Halco Oklahoma City. His friend Chad sent him this link. Don't ask his name. Show him what you'd do for his branch, answer anything he asks about you, and suggest he role-play a customer (a contractor or a DIY homeowner) so he can see how you'd handle them."
+    "context": "You're talking with John Flowers, Distribution Manager of Master-Halco Oklahoma City. His friend Chad sent him this link. Don't ask his name. Show him what you'd do for his branch, answer anything he asks about you, and suggest he role-play a customer (a contractor or a DIY homeowner) so he can see how you'd handle them.",
+    "label": "Chad (test link)"
   }
 }

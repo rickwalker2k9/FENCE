@@ -184,7 +184,7 @@
       </div>
       <div class="hero-video">
         <div class="video" id="video">
-          <video src="/faith-720.mp4" controls playsinline preload="metadata" poster="/faith-video-cover.jpg"></video>
+          <video id="faithVideo" src="/faith-720.mp4" controls playsinline preload="metadata" poster="/faith-video-cover.jpg"></video>
         </div>
       </div>
     </div>
@@ -246,6 +246,7 @@
     </div>
   </footer>
 
+  <script src="/track.js"></script>
   <script src="/elevenlabs-client-1.24.0.js" defer></script>
   <script>
     // Faith's own button, like Claire's on the Vantage page: a live voice
@@ -255,6 +256,13 @@
     const $ = (id) => document.getElementById(id);
     const talk = $("talk"), orb = $("orb"), lines = $("lines"), err = $("err");
     let conv = null, textMode = false, muted = false, pending = null;
+    let chatStart = 0;
+    function endChat() {
+      if (!chatStart) return;
+      window.FaithTrack && FaithTrack.event("chat_end", { seconds: Math.round((Date.now() - chatStart) / 1000), messages: lines.children.length });
+      chatStart = 0;
+    }
+    addEventListener("pagehide", endChat);
 
     // Like Claire on the Vantage page: who Faith is talking with, and how the
     // last conversation ended, remembered in this browser only.
@@ -328,10 +336,11 @@
         const opts = {
           agentId: AGENT,
           onConnect: () => {
+            chatStart = Date.now(); window.FaithTrack && FaithTrack.event("chat_start", { mode: textMode ? "text" : "voice", language: lang });
             setStatus(textMode ? "Chatting with Faith" : "Listening…", textMode ? "Type below." : "Just talk. You can interrupt her anytime, or type below.");
             if (pending) { const t = pending; pending = null; setTimeout(() => send(t), 300); }
           },
-          onDisconnect: () => { saveGuest(true); setStatus("Chat ended", ""); reset(); },
+          onDisconnect: () => { saveGuest(true); endChat(); setStatus("Chat ended", ""); reset(); },
           onError: (m) => showError(typeof m === "string" && m ? m : "Faith couldn't connect just now."),
           onModeChange: ({ mode }) => {
             orb.classList.toggle("speaking", mode === "speaking");
@@ -381,6 +390,7 @@
       conv.sendUserMessage(text);
     }
 
+    if (window.FaithTrack) FaithTrack.video($("faithVideo"), "Faith intro");
     $("go").onclick = () => start(false);
     $("go2").onclick = () => start(false);
     orb.onclick = () => start(false);
