@@ -32,6 +32,9 @@
   .lead .meta { color: var(--muted); }
   .lead pre { white-space: pre-wrap; font: 13px/1.45 ui-monospace, SFMono-Regular, Menlo, monospace; background: color-mix(in srgb, var(--blue) 6%, transparent); padding: 8px 10px; border-radius: 8px; margin: 6px 0 0; }
   .card.leads { border-color: var(--teal); }
+  .head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+  .head h2 { margin: 0 0 8px; }
+  button.reset { background: transparent; color: var(--muted); border: 1px solid var(--line); padding: 5px 10px; font-size: 13px; font-weight: 600; }
   .empty { color: var(--muted); font-size: 14px; }
   form { display:flex; gap:8px; flex-wrap:wrap; margin-bottom:16px; }
   [hidden] { display:none !important; }
@@ -99,7 +102,8 @@
       const rows = ev.slice(0, 200).map((e) => { const [tag, text] = describe(e); return '<div class="row"><time>' + fmt(e.at) + '</time><div><span class="tag' + (tag === "Chat" ? " chat" : "") + '">' + tag + '</span>' + text + '</div></div>'; }).join("");
       const convs = sessions.slice().reverse().map((s) => '<details><summary>Conversation, ' + fmt(s.at) + (s.who ? ' with ' + esc(s.who) : '') + ' (' + s.lines.length + ' messages)</summary>' +
         s.lines.map((l) => '<div class="msg"><b>' + (l.who === "you" ? esc(gid === "anonymous" ? (s.who || "Visitor").split(",")[0] : g.label.split(" ")[0]) : "Faith") + ':</b> ' + esc(l.text) + '</div>').join("") + '</details>').join("");
-      return '<section class="card"><h2>' + esc(g.label) + '</h2>' + stats + convs + rows + '</section>';
+      const reset = gid === "anonymous" ? "" : '<button class="reset" data-guest="' + esc(gid) + '" data-label="' + esc(g.label) + '">Start fresh</button>';
+      return '<section class="card"><div class="head"><h2>' + esc(g.label) + '</h2>' + reset + '</div>' + stats + convs + rows + '</section>';
     }).join("");
   }
 
@@ -110,6 +114,12 @@
     document.getElementById("login").hidden = true;
     render(await r.json());
   }
+  document.getElementById("out").addEventListener("click", async (e) => {
+    const b = e.target.closest("button.reset");
+    if (!b || !confirm("Start fresh for " + b.dataset.label + "? Faith forgets their past conversations, and their activity here is cleared.")) return;
+    const r = await fetch("/api/reset", { method: "POST", headers: { "x-report-key": key, "content-type": "application/json" }, body: JSON.stringify({ guest: b.dataset.guest }) }).catch(() => null);
+    if (r && r.ok) load(); else alert("Couldn't reset just now.");
+  });
   document.getElementById("login").onsubmit = (e) => { e.preventDefault(); key = document.getElementById("key").value.trim(); load(); };
   key ? load() : (document.getElementById("login").hidden = false);
 </script>

@@ -9,7 +9,11 @@
     POST /api/lead[?g=TOKEN]     a call-back request Faith took (name, phone, job)
     GET  /api/report             everything above, for the private report page
                                  (send x-report-key matching FAITH_REPORT_KEY)
+    POST /api/reset              wipe one guest's history and events (x-report-key)
     GET  /health
+
+A guest can also be reset once at startup: FAITH_RESET_GUESTS="john:1" wipes
+john the first time the server sees that value (change the tag to do it again).
 
 Personal links: FAITH_GUEST_LINKS maps an unguessable token to a guest in
 faith/guests.json, e.g. {"k3x9...": "john"}. Conversations are kept under
@@ -148,6 +152,38 @@ def _read_jsonl(name: str) -> list:
     except OSError:
         pass
     return rows
+
+
+def _reset_guest(gid: str) -> None:
+    """Forget a guest's conversations and activity, so their next visit is a first visit."""
+    with _lock:
+        try:
+            _history_file(gid).unlink()
+        except FileNotFoundError:
+            pass
+        f = _data_dir() / "events.jsonl"
+        if f.exists():
+            keep = [l for l in f.read_text().splitlines() if l.strip() and json.loads(l).get("guest") != gid]
+            tmp = f.with_suffix(".tmp")
+            tmp.write_text("".join(l + "\n" for l in keep))
+            tmp.replace(f)
+
+
+def _startup_resets() -> None:
+    marker = _data_dir() / "resets-applied.json"
+    try:
+        done = set(json.loads(marker.read_text()))
+    except (OSError, ValueError):
+        done = set()
+    profiles = json.loads(GUESTS_FILE.read_text())
+    for spec in filter(None, (x.strip() for x in os.environ.get("FAITH_RESET_GUESTS", "").split(","))):
+        if spec in done or spec.split(":")[0] not in profiles:
+            continue
+        _reset_guest(spec.split(":")[0])
+        done.add(spec)
+        print(f"reset guest {spec.split(':')[0]}")
+        marker.parent.mkdir(parents=True, exist_ok=True)
+        marker.write_text(json.dumps(sorted(done)))
 
 
 _alerted: dict = {}
@@ -362,7 +398,23 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(400, {"error": str(e) or "bad request"})
         self._send(200, {"ok": True})
 
+    def _reset_post(self):
+        key = os.environ.get("FAITH_REPORT_KEY", "")
+        if not key or not hmac.compare_digest(key.encode(), self.headers.get("x-report-key", "").encode()):
+            return self._send(401, {"error": "unauthorized"})
+        length = int(self.headers.get("content-length") or 0)
+        try:
+            gid = str(json.loads(self.rfile.read(min(length, 1024)) or b"{}").get("guest", ""))
+        except (ValueError, AttributeError):
+            gid = ""
+        if gid not in json.loads(GUESTS_FILE.read_text()):
+            return self._send(400, {"error": "unknown guest"})
+        _reset_guest(gid)
+        self._send(200, {"ok": True})
+
     def do_POST(self):
+        if self.path.split("?")[0] == "/api/reset":
+            return self._reset_post()
         if self.path.split("?")[0] == "/api/lead":
             return self._lead_post()
         if self.path.split("?")[0] == "/api/event":
@@ -395,6 +447,7 @@ class Handler(BaseHTTPRequestHandler):
 def main() -> None:
     if not os.environ.get("FAITH_ASSISTANT_KEY"):
         print("FAITH_ASSISTANT_KEY is not set: the page works, but the takeoff tool refuses every call.")
+    _startup_resets()
     port = int(os.environ.get("PORT", "8080"))
     print(f"Faith tools listening on :{port}")
     ThreadingHTTPServer(("0.0.0.0", port), Handler).serve_forever()
